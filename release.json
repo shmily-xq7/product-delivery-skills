@@ -1,7 +1,7 @@
 {
-  "version": "1.5.0",
+  "version": "1.5.1",
   "source_repository": "https://github.com/shmily-xq7/product-delivery-skills",
-  "base_commit": "1efaec798c22a5fcb55de2d7f349c581b5984dd2",
+  "base_commit": "18c17b66e4971d895e524d1db6c24b991de1576b",
   "skills": [
     "product-requirement",
     "product-design",

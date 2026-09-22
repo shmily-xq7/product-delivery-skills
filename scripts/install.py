@@ -299,10 +299,14 @@ def install(source, target, client="自定义目录"):
         raise ValueError("另一安装正在进行或遗留锁存在: %s" % lock)
     (lock / "pid").write_text(str(os.getpid()))
     run_id = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid.uuid4().hex[:8]
-    backup = state / "backups" / run_id
+    # 备份与暂存都放在技能根目录之外：skills 内的备份副本会被 AI 助手的 skill
+    # 检索扫描到，旧版会被当成可加载 skill（2026-09-20 实测）。备份根取 target
+    # 的父目录，与 target 同盘，保证 os.replace 从 stage 到 target 保持原子性。
+    backup_root = target.parent / "product-delivery-backups"
+    backup = backup_root / run_id
     committed, moved = [], []
     try:
-        with tempfile.TemporaryDirectory(prefix="stage-", dir=state) as temp:
+        with tempfile.TemporaryDirectory(prefix="stage-", dir=backup_root) as temp:
             stage = Path(temp)
             contents = stage_bundle(skills, stage)
             backup.mkdir(parents=True)
