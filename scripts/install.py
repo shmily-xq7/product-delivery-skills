@@ -291,7 +291,9 @@ def install(source, target, client="自定义目录"):
             raise ValueError("目标技能必须为普通目录: %s" % skill.name)
     target.mkdir(parents=True, exist_ok=True)
     state = target / ".product-delivery"
-    state.mkdir(exist_ok=True)
+    # 同 backup_root：不用 mkdir(exist_ok=True)——shim 会在目录已存在时抛 EEXIST
+    if not state.exists():
+        state.mkdir(parents=True)
     lock = state / "install.lock"
     try:
         lock.mkdir()
@@ -303,6 +305,10 @@ def install(source, target, client="自定义目录"):
     # 检索扫描到，旧版会被当成可加载 skill（2026-09-20 实测）。备份根取 target
     # 的父目录，与 target 同盘，保证 os.replace 从 stage 到 target 保持原子性。
     backup_root = target.parent / "product-delivery-backups"
+    # 注意：不用 mkdir(exist_ok=True)——WorkBuddy 的沙箱 shim 会在目录已存在时
+    # 仍然抛 EEXIST（不认 exist_ok）。用 exists 探针 + 条件创建替代。
+    if not backup_root.exists():
+        backup_root.mkdir(parents=True)
     backup = backup_root / run_id
     committed, moved = [], []
     try:
