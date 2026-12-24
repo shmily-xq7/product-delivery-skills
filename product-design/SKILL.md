@@ -39,6 +39,8 @@ metadata:
 
 前置章节**按需出现**：材料齐备就写全，不齐就留白或整章省略，**不设阶段检查**（校验脚本只检查主体章节）。范例 `references/sample-user-management.md` 的开头四章就是「② 设计初始化（版本 B）+ 主体」合并的实例，可直接对照。
 
+开始或更新设计前运行 `python3 "$SKILLS_DIR/product-workflow/scripts/check_freshness.py" --project-root <业务项目根> --design-entry`。检查通过后再编写设计。
+
 原始需求统一取自 `项目战略规划/原始需求.md`。
 
 ## 3. 主体工作流（五步，逐步执行不可跳）
@@ -109,6 +111,8 @@ metadata:
 ## 全局检查            ← 设计原则检查结果 / 优化建议 / 功能区分度检查
 ```
 
+逐条核对本期 R 编号。在对应验收标准末尾标记来源，如 `- **AC-USER-01** 查询后显示匹配用户 〔来源：R-01〕`。纯约束可在「约束与依赖」章节用列表写明约束并附同样标记。
+
 **产出后必做：盖章** —— 运行 `product-workflow/scripts/check_freshness.py --stamp <本文档路径>`，在文档**开头**写入脚本生成的「生成元信息」块（记录它基于哪份 `原始需求.md`）。**不要手工删改这个块**：它是陈旧检测的依据——原始需求一变，本文档就会被判陈旧并触发全链回流。
 
 **「验收标准」的位置与形态**：页面级放页面小节末尾；弹窗/抽屉/步骤/子 tab 各自在自己的小节内附一份。**用编号列表，不用表格**——写法和编号规则见 `references/product-design-spec.md` 第 6 节。
@@ -130,8 +134,8 @@ metadata:
 - [ ] 运行 `scripts/validate_design_doc.py` 判定 PASS
 
 ```bash
-python3 scripts/validate_design_doc.py --doc <项目根>/项目战术执行/00_产品设计文档.md
-python3 scripts/validate_design_doc.py --doc <...> --json   # 机读
+python3 scripts/validate_design_doc.py --project-root <项目根> --doc <项目根>/项目战术执行/00_产品设计文档.md
+python3 scripts/validate_design_doc.py --project-root <项目根> --doc <...> --json   # 机读
 ```
 
 ## 7. 范例

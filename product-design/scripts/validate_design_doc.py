@@ -330,7 +330,47 @@ def tables_by_scope(page_body):
 
 # ---------------------------------------------------------------- 检查
 
-def validate(path):
+def trace_requirements(root, text, path):
+    from requirement_handoff import design_entry, requirement_ids, REQ_ID, prose
+    from workflow_config import load_config
+
+    cfg = load_config(root)
+    errors = design_entry(root, cfg)
+    if errors:
+        return [Finding('FAIL', 'C20', message, path) for message in errors]
+    expected = requirement_ids(root, cfg)
+    covered = set()
+    plain = prose(text)
+    # Put source IDs on actual acceptance criteria or a named constraint.
+    # An index, quoted example, or unrelated mention is not design coverage.
+    for title, body in strict_sections(plain):
+        if '验收标准' not in title and title.strip() != '约束与依赖':
+            continue
+        for line in body.splitlines():
+            if ANY_HEADING_RE.match(line):
+                break
+            match = re.fullmatch(r'\s*[-*]\s+(.+?)\s+〔来源[：:]\s*(.+?)〕\s*', line)
+            if not match:
+                continue
+            desc, labels = match.groups()
+            if '验收标准' in title:
+                ac = re.match(r'(?:\*\*)?(' + AC_VALID_RE.pattern + r')(?:\*\*)?\s+(.+)', desc)
+                if not ac or not meaningful(ac[2]):
+                    continue
+            elif not meaningful(desc):
+                continue
+            ids = [key.strip() for key in re.split('[、,，]', labels)]
+            if not all(re.fullmatch(REQ_ID, key) for key in ids):
+                errors.append('来源编号格式错误：' + labels)
+            covered.update(ids)
+    if expected - covered:
+        errors.append('本期需求缺少验收标准或约束：' + '、'.join(sorted(expected - covered)))
+    if covered - expected:
+        errors.append('设计引用了本期清单以外的需求：' + '、'.join(sorted(covered - expected)))
+    return [Finding('FAIL', 'C21', message, path) for message in errors]
+
+
+def validate(path, project_root=None):
     findings = []
     if not os.path.isfile(path):
         findings.append(Finding("FAIL", "C0", "文件不存在或不是文件", path))
@@ -338,6 +378,8 @@ def validate(path):
 
     text = read_text(path)
     plain = strip_fences(text)
+    if project_root is not None:
+        findings.extend(trace_requirements(project_root, text, path))
 
     for error in required(text, ['业务流程', '页面清单', '功能设计详情', '全局检查']):
         findings.append(Finding('FAIL', 'C16', error, path))
@@ -499,6 +541,7 @@ def main(argv=None):
     ap.add_argument("--doc", required=True, nargs="+",
                     help="待校验的设计文档路径（支持多个，支持 shell 通配）")
     ap.add_argument("--json", action="store_true", help="输出机读 JSON")
+    ap.add_argument("--project-root", help="业务项目目录；检查当前基线确认及逐条需求覆盖")
     ap.add_argument("--quiet", action="store_true", help="只输出汇总")
     args = ap.parse_args(argv)
 
@@ -507,7 +550,7 @@ def main(argv=None):
         hits = glob.glob(pattern)
         paths.extend(hits if hits else [pattern])
 
-    all_findings = [(p, validate(p)) for p in paths]
+    all_findings = [(p, validate(p, args.project_root)) for p in paths]
 
     if args.json:
         payload = []

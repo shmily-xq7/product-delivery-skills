@@ -210,13 +210,13 @@ A --> B
 |---|---|
 | 查询 | 显示匹配用户 |
 #### 验收标准
-- AC-USER-01 输入已存在的用户名 → 查询 → 返回该用户。
+- AC-USER-01 输入已存在的用户名 → 查询 → 返回该用户。 〔来源：R-01〕
 ## 全局检查
 已检查页面与需求一致，覆盖查询成功行为。
 '''
     def test_positive_design_scope_then_missing_confirmation_blocks(self):
         cfg = config.load_config(self.root)
-        req=self.put(cfg['paths']['requirement'],'交付范围：产品设计\n查询用户')
+        req=self.put(cfg['paths']['requirement'],'交付范围：产品设计\n## 需求清单\n### R-01 查询用户')
         design=self.put('项目战术执行/00_产品设计文档.md',self.valid_design())
         with contextlib.redirect_stdout(io.StringIO()):
             workflow.main(['--project-root',str(self.root),'--stamp',str(design)])
@@ -270,7 +270,7 @@ N/A[database]: 纯函数不读取或写入持久化数据库
 ''')
         with contextlib.redirect_stdout(io.StringIO()):
             workflow.main(['--project-root',str(self.root),'--stamp',str(design),str(arch),str(module)])
-        self.put('.product-workflow/approval.json',json.dumps({'schema_version':1,'requirement_sha256':evidence.digest(req),'confirmed_by':'fixture-user','confirmed_at':'2026-09-12','confirmation_reference':'synthetic regression fixture, not real approval'}))
+        self.put('.product-workflow/approval.json',json.dumps({'schema_version':1,'requirement_sha256':evidence.digest(req),'confirmed_by':'fixture-user','confirmed_at':'2026-09-12','confirmation_reference':'synthetic regression fixture, not real approval','requirement_sources':{'R-01':'交付 Python 计算服务'}}))
         self.ledger([])
         self.assertEqual(self.execute(['backend']),0)
         path, ready, _ = workflow.finalize(str(self.root))

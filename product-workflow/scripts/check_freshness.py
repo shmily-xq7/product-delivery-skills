@@ -16,7 +16,8 @@ import subprocess
 import sys
 
 from workflow_config import load_config, document_paths, source_refs, read_source, spec_files
-from delivery_evidence import approval, has_source, required_checks, current_evidence, executed_coverage
+from requirement_handoff import design_entry
+from delivery_evidence import has_source, required_checks, current_evidence, executed_coverage
 
 # ---------------------------------------------------------------- 常量
 
@@ -443,7 +444,7 @@ def run_gates(root, in_scope=None):
     extra_design = ["--design-doc", design] if os.path.isfile(design) else []
     if _tok("design") and os.path.isfile(design):
         run("① 产品设计", ("product-design", "scripts", "validate_design_doc.py"),
-            ["--doc", design], "validate_design_doc.py")
+            ["--doc", design, "--project-root", root], "validate_design_doc.py")
     if _tok("arch") and os.path.isfile(arch):
         run("② 功能架构", ("product-architecture", "scripts", "validate_arch_doc.py"),
             ["--arch-doc", arch] + extra_design, "validate_arch_doc.py")
@@ -538,8 +539,8 @@ def finalize(root, out_path=None):
     req = os.path.join(root, paths['requirement'])
     value = SCOPE_LINE_RE.search(read_text(req)) if os.path.isfile(req) else None
     check('交付范围明确', bool(value) and value.group(1).strip('。；;，,') in tuple(SCOPE_LEVELS) + ('仅需求分析',), scope_note)
-    ok, note = approval(root, cfg)
-    check('需求经人工确认', ok, note)
+    entry_errors = design_entry(root, cfg)
+    check('需求经人工确认', not entry_errors, '；'.join(entry_errors) or '确认对应当前需求且无未决阻断项')
     freshness = evaluate(root)
     roles = {'design_doc': 'design', 'arch_doc': 'arch', 'module_doc': 'module'}
     relevant = [row for row in freshness if roles[row['role']] in tokens]
@@ -605,8 +606,10 @@ def render(findings):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="产物陈旧检测器（链级）")
     ap.add_argument("--project-root", default=".", help="项目根目录（默认当前目录）")
-    ap.add_argument("--stamp", nargs="+", help="给这些产物写入/更新「生成元信息」块")
-    ap.add_argument("--finalize", action="store_true", help="生成结项交付清单（99_交付清单.md）")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--design-entry", action="store_true", help="开始或更新产品设计前核对已确认基线")
+    mode.add_argument("--stamp", nargs="+", help="给这些产物写入/更新「生成元信息」块")
+    mode.add_argument("--finalize", action="store_true", help="生成结项交付清单（99_交付清单.md）")
     ap.add_argument("--finalize-path", default=None,
                     help="交付清单输出路径（默认 <项目根>/项目战术执行/99_交付清单.md）")
     ap.add_argument("--json", action="store_true", help="输出机读 JSON")
@@ -616,6 +619,12 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     root = os.path.abspath(args.project_root)
+
+    if args.design_entry:
+        errors = design_entry(root, load_config(root))
+        print(json.dumps({'ready': not errors, 'errors': errors}, ensure_ascii=False) if args.json
+              else '\n'.join(errors) or '可进入产品设计')
+        return int(bool(errors))
 
     if args.finalize:
         path, ready, summary = finalize(root, args.finalize_path)
