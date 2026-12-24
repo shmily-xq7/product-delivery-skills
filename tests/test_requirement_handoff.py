@@ -45,10 +45,17 @@ class RequirementHandoffTests(unittest.TestCase):
         self.raw.write_text(self.raw.read_text() + '增加停用权限限制')
         self.assertEqual(check(), 1)
 
+    def candidate_table(self):
+        return ('## 3. 需求清单\n'
+                '| 编号 | 来源类型 | 材料出处 | 本期决定 | 决定依据 |\n'
+                '|---|---|---|---|---|\n'
+                '| R-01 | 【事实】 | 邮件第1段 | 采用 | 用户确认记录第1条 |\n'
+                '| R-02 | 【观点】 | 评审建议第2条 | 采用 | 用户确认记录第2条 |\n')
+
     def test_partial_confirmation_and_decisions(self):
         self.approve_fixture(source_kind='interview')
         self.assertTrue(design_entry(self.root, self.cfg))
-        table = ('**确认状态**：已确认\n## 5. 分歧与待确认项\n'
+        table = ('**确认状态**：已确认\n' + self.candidate_table() + '## 5. 分歧与待确认项\n'
                  '| 涉及需求 | 状态 | 决定及确认依据 |\n|---|---|---|\n'
                  '| R-02 | 待定 | |\n'
                  '## 8. 需求基线\n' + self.raw.read_text() + '## 9. 确认记录\n')
@@ -56,13 +63,45 @@ class RequirementHandoffTests(unittest.TestCase):
                                 ('已移出本期 | 用户确认延期（会议第2条）', False)]:
             self.report.write_text(table.replace('待定 | ', state))
             self.assertEqual(not design_entry(self.root, self.cfg), expected)
-        self.report.write_text(self.report.read_text().replace('| R-02 |', '| R-03 |'))
+        self.report.write_text(self.report.read_text().replace('| R-02 | 已移出本期', '| R-03 | 已移出本期'))
         self.assertFalse(design_entry(self.root, self.cfg))
         complete = self.report.read_text()
         self.report.write_text(complete.replace('查看停用状态', '自动停用'))
         self.assertTrue(design_entry(self.root, self.cfg))
         self.report.write_text(complete.replace('已确认', '部分确认'))
         self.assertTrue(design_entry(self.root, self.cfg))
+
+    def test_clarification_only_handoff_and_later_design(self):
+        self.raw.write_text(self.raw.read_text().replace('交付范围：产品设计', '本次交付：仅需求澄清'))
+        self.approve_fixture(source_kind='interview')
+        adopted = self.candidate_table()
+        def write_report(candidates):
+            self.report.write_text('**确认状态**：已确认\n' + candidates +
+                                   '## 5. 分歧与待确认项\n无\n## 8. 需求基线\n' +
+                                   self.raw.read_text() + '## 9. 确认记录\n')
+
+        cmd = [sys.executable, str(SCRIPTS / 'check_freshness.py'), '--project-root', str(self.root)]
+        def run(mode):
+            result = subprocess.run(cmd + [mode], capture_output=True, text=True)
+            return result.returncode, result.stdout.strip()
+
+        write_report(adopted)
+        self.assertEqual(run('--check-baseline'), (0, '需求基线可移交'))
+        self.assertEqual(run('--design-entry')[0], 1)
+        self.assertFalse((self.root / '项目战术执行').exists())
+
+        for candidate in ('待定 | ', '暂不采用 | 业务方确认沿用人工流程', '采用 | '):
+            with self.subTest(candidate=candidate):
+                write_report(adopted.replace('采用 | 用户确认记录第1条', candidate))
+                code, message = run('--check-baseline')
+                self.assertEqual(code, 1)
+                self.assertIn('R-01', message)
+
+        self.raw.write_text(self.raw.read_text().replace('本次交付：仅需求澄清', '交付范围：产品设计'))
+        write_report(adopted)
+        self.assertEqual(run('--design-entry')[0], 1)
+        self.approve_fixture(source_kind='interview')
+        self.assertEqual(run('--design-entry')[0], 0)
 
     def test_coverage_uses_actual_acceptance_or_constraint_lines(self):
         self.approve_fixture()

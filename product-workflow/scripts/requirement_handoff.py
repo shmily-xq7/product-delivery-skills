@@ -25,6 +25,43 @@ def prose(text):
     return re.sub(r'<!--.*?(?:-->|\Z)', '', '\n'.join(lines), flags=re.S)
 
 
+def recorded_reference(value):
+    return meaningful(value) and not re.fullmatch(r'<[^>]*>|待确认|待填写|待核实', value)
+
+
+def adoption_errors(text, current_ids):
+    lists = [body for title, body in sections(text) if re.fullmatch(r'3[.、]\s*需求清单', title.strip())]
+    if len(lists) != 1:
+        return ['澄清报告缺少第 3 节候选需求及本期采用决定']
+    rows = [[cell.strip() for cell in line.strip().strip('|').split('|')]
+            for line in lists[0].splitlines() if line.strip().startswith('|')]
+    columns = {'编号', '来源类型', '材料出处', '本期决定', '决定依据'}
+    if (len(rows) < 3 or not columns.issubset(rows[0]) or len(set(rows[0])) != len(rows[0])
+            or len(rows[1]) != len(rows[0]) or not all(re.fullmatch(r':?-+:?', cell) for cell in rows[1])):
+        return ['请在需求清单分别记录材料出处、本期决定及决定依据；旧报告可引用已有确认记录补齐。']
+    seen, adopted, errors = set(), set(), []
+    for row in rows[2:]:
+        if len(row) != len(rows[0]):
+            errors.append('需求清单列数不完整')
+            continue
+        item = dict(zip(rows[0], row))
+        key, decision = item['编号'], item['本期决定']
+        if not re.fullmatch(REQ_ID, key) or key in seen:
+            errors.append('需求编号缺失或重复：' + key)
+        seen.add(key)
+        if item['来源类型'] not in ('【事实】', '【推测】', '【观点】') or not recorded_reference(item['材料出处']):
+            errors.append(key + ' 缺少有效的来源类型或材料出处')
+        if decision not in ('采用', '暂不采用', '待定'):
+            errors.append(key + ' 的本期决定无效')
+        if decision in ('采用', '暂不采用') and not recorded_reference(item['决定依据']):
+            errors.append(key + ' 缺少本期决定依据')
+        if decision == '采用':
+            adopted.add(key)
+    if current_ids != adopted:
+        errors.append('本期基线与采用决定不一致：' + '、'.join(sorted(current_ids ^ adopted)))
+    return errors
+
+
 def report_errors(text, current_ids, baseline):
     # The embedded baseline has its own top-level headings. Delimit it by the
     # two report chapter headings, rather than a generic Markdown section.
@@ -37,6 +74,9 @@ def report_errors(text, current_ids, baseline):
     text = prose(text[:block.start()])
     if not re.search(r'^\*\*确认状态\*\*[：:]\s*已确认(?:[（(].+[）)])?\s*$', text, re.M):
         return ['澄清报告尚未整份确认']
+    decisions = adoption_errors(text, current_ids)
+    if decisions:
+        return decisions
     pending = [body for title, body in sections(text) if '分歧与待确认项' in title]
     if len(pending) != 1:
         return ['澄清报告须有一节「分歧与待确认项」']
@@ -62,7 +102,7 @@ def report_errors(text, current_ids, baseline):
     return errors
 
 
-def design_entry(root, cfg):
+def baseline_errors(root, cfg):
     ok, note = approval(root, cfg)
     if not ok:
         return [note]
@@ -83,6 +123,16 @@ def design_entry(root, cfg):
                 return errors
     except (OSError, ValueError) as error:
         return [str(error)]
+    return []
+
+
+def design_entry(root, cfg):
+    errors = baseline_errors(root, cfg)
+    if errors:
+        return errors
+    raw = local_path(root, cfg['paths']['requirement']).read_text(encoding='utf-8')
+    if re.search(r'^本次交付[：:]\s*仅需求澄清[ \t]*$', prose(raw), re.M):
+        return ['本次仅交付已确认的需求基线。继续设计时请先确认新交付范围并更新基线。']
     return []
 
 

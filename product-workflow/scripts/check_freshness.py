@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 from workflow_config import load_config, document_paths, source_refs, read_source, spec_files
-from requirement_handoff import design_entry
+from requirement_handoff import baseline_errors, design_entry
 from delivery_evidence import has_source, required_checks, current_evidence, executed_coverage
 
 # ---------------------------------------------------------------- 常量
@@ -607,6 +607,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="产物陈旧检测器（链级）")
     ap.add_argument("--project-root", default=".", help="项目根目录（默认当前目录）")
     mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--check-baseline", action="store_true", help="核对已确认的需求基线并结束检查")
     mode.add_argument("--design-entry", action="store_true", help="开始或更新产品设计前核对已确认基线")
     mode.add_argument("--stamp", nargs="+", help="给这些产物写入/更新「生成元信息」块")
     mode.add_argument("--finalize", action="store_true", help="生成结项交付清单（99_交付清单.md）")
@@ -620,10 +621,12 @@ def main(argv=None):
 
     root = os.path.abspath(args.project_root)
 
-    if args.design_entry:
-        errors = design_entry(root, load_config(root))
+    if args.design_entry or args.check_baseline:
+        check = design_entry if args.design_entry else baseline_errors
+        errors = check(root, load_config(root))
+        success = "可进入产品设计" if args.design_entry else "需求基线可移交"
         print(json.dumps({'ready': not errors, 'errors': errors}, ensure_ascii=False) if args.json
-              else '\n'.join(errors) or '可进入产品设计')
+              else '\n'.join(errors) or success)
         return int(bool(errors))
 
     if args.finalize:
